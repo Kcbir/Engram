@@ -1,0 +1,23 @@
+# Engram ML Service Dependencies
+# Install: pip install -r requirements.txt
+
+# Web framework
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# ML Models
+gliner>=1.0.0
+spacy>=3.7.0
+sentence-transformers>=2.2.0
+
+# Core ML
+torch>=2.0.0
+transformers>=4.46.0
+numpy<2
+
+# Utilities
+pydantic>=2.0.0
+requests>=2.31.0
+
+# Optional: Groq for LLM
+groq>=0.4.0
