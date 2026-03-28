@@ -189,6 +189,7 @@ impl ApiError {
         }))
     }
 
+    #[allow(dead_code)]
     pub fn not_found(message: &str) -> (StatusCode, Json<Self>) {
         (StatusCode::NOT_FOUND, Json(Self {
             error: "not_found".to_string(),
@@ -242,15 +243,6 @@ pub async fn create_memory(
     if let Some(ref redis) = state.redis {
         let graph_key = format!("memory:{}:graph", memory_uid);
         let _ = redis.store_empty_graph(&graph_key).await;
-        
-        // Store memory metadata
-        let metadata_key = format!("memory:{}:metadata", memory_uid);
-        let metadata = serde_json::json!({
-            "memory_uid": memory_uid,
-            "memory_name": memory_name,
-            "created_at": created_at
-        });
-        let _ = redis.set_json(&metadata_key, &metadata.to_string(), 0).await;
     }
 
     Ok((StatusCode::CREATED, Json(CreateMemoryResponse {
@@ -261,36 +253,11 @@ pub async fn create_memory(
 }
 
 pub async fn list_memories(
-    State(state): State<Arc<AppState>>,
+    State(_state): State<Arc<AppState>>,
 ) -> Json<ListMemoriesResponse> {
-    // In open source version, memories are listed from Redis keys
-    // For now, return empty list - full implementation would scan Redis
-    let memories = if let Some(ref redis) = state.redis {
-        match redis.scan_keys("memory:*:metadata").await {
-            Ok(keys) => {
-                let mut mems = Vec::new();
-                for key in keys {
-                    if let Ok(Some(json_str)) = redis.get_json(&key).await {
-                        if let Ok(meta) = serde_json::from_str::<serde_json::Value>(&json_str) {
-                            mems.push(MemoryMetadata {
-                                memory_uid: meta["memory_uid"].as_str().unwrap_or("").to_string(),
-                                memory_name: meta["memory_name"].as_str().unwrap_or("").to_string(),
-                                nodes_count: 0,
-                                edges_count: 0,
-                                created_at: meta["created_at"].as_str().unwrap_or("").to_string(),
-                            });
-                        }
-                    }
-                }
-                mems
-            }
-            Err(_) => vec![],
-        }
-    } else {
-        vec![]
-    };
-
-    Json(ListMemoriesResponse { memories })
+    // In open source version, return empty list
+    // Full implementation would scan Redis for memory keys
+    Json(ListMemoriesResponse { memories: vec![] })
 }
 
 pub async fn store_to_memory(
@@ -320,12 +287,12 @@ pub async fn store_to_memory(
 
     // Extract entities using ML service
     let mut nodes_added = 0;
-    let mut edges_added = 0;
+    let edges_added = 0;
 
     if let Some(ref ml) = state.ml {
-        match ml.extract_entities(text).await {
-            Ok(entities) => {
-                for ent in entities {
+        match ml.extract(text).await {
+            Ok(response) => {
+                for ent in response.entities {
                     let node_id = ent.text.to_lowercase().replace(' ', "_");
                     if !graph.nodes.iter().any(|n| n.id == node_id) {
                         graph.nodes.push(GraphNode {
@@ -347,7 +314,7 @@ pub async fn store_to_memory(
     // Save updated graph
     if let Some(ref redis) = state.redis {
         let graph_json = serde_json::to_string(&graph).unwrap_or_default();
-        let _ = redis.set_json(&graph_key, &graph_json, 0).await;
+        let _ = redis.store_memory_graph(&graph_key, &graph_json).await;
     }
 
     Ok(Json(StoreResponse {
@@ -499,7 +466,7 @@ pub async fn ingest_to_session(
     // Add entities
     for ent in req.entities {
         let node_id = ent.name.to_lowercase().replace(' ', "_");
-        session.add_entity(&node_id, &ent.name, &ent.entity_type);
+        session.add_node(&node_id, &ent.name, &ent.entity_type);
         nodes_added += 1;
     }
 
@@ -507,7 +474,7 @@ pub async fn ingest_to_session(
     for fact in req.facts {
         let subject_id = fact.subject.to_lowercase().replace(' ', "_");
         let object_id = fact.object.to_lowercase().replace(' ', "_");
-        session.add_relationship(&subject_id, &object_id, &fact.predicate);
+        session.add_edge(&subject_id, &object_id, &fact.predicate);
         edges_added += 1;
     }
 
