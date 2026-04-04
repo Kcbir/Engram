@@ -2,7 +2,7 @@
 
 **Memory Infrastructure for AI Systems**
 
-Created by [Kabir Murjani](https://github.com/kabirmurjani) at [Aniate Labs](https://aniate.com)
+Created by [Kabir Murjani](https://github.com/kabirmurjani) at [Aniate Labs](https://aniate.com) accessible by pip install aniate.
 
 ---
 
